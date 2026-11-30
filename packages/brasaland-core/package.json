@@ -1,12 +1,12 @@
 {
-  "name": "brasaland-core",
+  "name": "@repo/brasaland-core",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
-"scripts": {
-  "typecheck": "tsc --noEmit",
-  "demo": "tsx src/demo.ts"
-},
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx src/demo.ts"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
