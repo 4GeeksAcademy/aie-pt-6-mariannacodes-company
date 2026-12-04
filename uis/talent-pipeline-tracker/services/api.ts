@@ -7,7 +7,28 @@ import type {
 } from "@/types/candidate";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
-const PAGE_SIZE = 1000;
+const PAGE_SIZE = 100;
+const VALIDATION_FIELD_LABELS: Record<string, string> = {
+  full_name: "Nombre completo",
+  email: "Correo electrónico",
+  phone: "Teléfono",
+  position: "Puesto",
+  experience_years: "Años de experiencia",
+  linkedin_url: "LinkedIn",
+  cv_url: "CV",
+  status: "Estado",
+  stage: "Etapa",
+  content: "Nota",
+};
+
+export interface CandidateFilters {
+  status?: Candidate["status"];
+  stage?: Candidate["stage"];
+  search?: string;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const getApiErrorMessage = (body: string): string | undefined => {
   if (!body.trim()) {
@@ -48,6 +69,49 @@ const getApiErrorMessage = (body: string): string | undefined => {
   }
 
   return undefined;
+};
+
+const getValidationErrorMessage = (body: string): string | undefined => {
+  let parsedBody: unknown;
+  try {
+    parsedBody = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+
+  if (!isRecord(parsedBody) || !Array.isArray(parsedBody.detail)) {
+    return undefined;
+  }
+
+  const fieldMessages = parsedBody.detail.flatMap((entry: unknown) => {
+    if (!isRecord(entry) || !Array.isArray(entry.loc)) {
+      return [];
+    }
+
+    const fieldName = entry.loc
+      .filter((part): part is string => typeof part === "string")
+      .filter((part) => !["body", "query", "path"].includes(part))
+      .at(-1);
+    const fieldLabel = fieldName
+      ? VALIDATION_FIELD_LABELS[fieldName]
+      : undefined;
+    if (!fieldLabel) {
+      return [];
+    }
+
+    const apiMessage = typeof entry.msg === "string" ? entry.msg : "";
+    if (/required|missing/i.test(apiMessage)) {
+      return [`${fieldLabel}: es obligatorio.`];
+    }
+    if (fieldName === "email") {
+      return [`${fieldLabel}: debe tener un formato válido.`];
+    }
+    return [`${fieldLabel}: revisa el valor introducido.`];
+  });
+
+  return fieldMessages.length > 0
+    ? `Revisa los campos del formulario: ${[...new Set(fieldMessages)].join(" ")}`
+    : undefined;
 };
 
 const getHttpErrorMessage = (
@@ -91,6 +155,11 @@ const request = async <T>(
   if (!response.ok) {
     const body = await response.text();
     const apiMessage = getApiErrorMessage(body);
+    if (response.status === 422) {
+      throw new Error(
+        getValidationErrorMessage(body) ?? "Revisa los campos del formulario.",
+      );
+    }
     throw new Error(getHttpErrorMessage(response.status, apiMessage));
   }
 
@@ -113,7 +182,9 @@ const requireResponse = <T>(response: T | null): T => {
   return response;
 };
 
-export const getCandidates = async (): Promise<Candidate[]> => {
+export const getCandidates = async (
+  filters: CandidateFilters = {},
+): Promise<Candidate[]> => {
   const candidates: Candidate[] = [];
   let page = 1;
   let total = 0;
@@ -123,6 +194,15 @@ export const getCandidates = async (): Promise<Candidate[]> => {
       page: String(page),
       limit: String(PAGE_SIZE),
     });
+    if (filters.status) {
+      query.set("status", filters.status);
+    }
+    if (filters.stage) {
+      query.set("stage", filters.stage);
+    }
+    if (filters.search) {
+      query.set("search", filters.search);
+    }
     const result = requireResponse(
       await request<PaginatedResponse<Candidate>>(
         `/records?${query.toString()}`,
@@ -132,7 +212,9 @@ export const getCandidates = async (): Promise<Candidate[]> => {
     candidates.push(...result.data);
     total = result.total;
     if (candidates.length < total && result.data.length === 0) {
-      throw new Error("La API devolvió una página vacía antes de completar los resultados.");
+      throw new Error(
+        "La API devolvió una página vacía antes de completar los resultados.",
+      );
     }
     page = result.page + 1;
   } while (candidates.length < total);
