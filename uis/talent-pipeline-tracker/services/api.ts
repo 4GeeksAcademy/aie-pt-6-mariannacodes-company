@@ -251,13 +251,11 @@ export const updateCandidate = async (
 export const patchCandidate = async (
   id: string,
   input: CandidatePatch,
-): Promise<Candidate> =>
-  requireResponse(
-    await request<Candidate>(`/records/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    }),
-  );
+): Promise<Candidate | null> =>
+  await request<Candidate>(`/records/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 
 export const getNotes = async (id: string): Promise<Note[]> =>
   requireResponse(
